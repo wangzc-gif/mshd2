@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MSHD 2.0 · 多源灾情数据管理服务系统</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <div v-if="!ready" class="boot-screen">
+    <div class="boot-logo">MSHD <span>2.0</span></div>
+    <div class="boot-bar"><i></i></div>
+    <p>正在载入多源灾情数据管理服务系统…</p>
+  </div>
+
+  <section v-else-if="!user" class="login-page">
+    <div class="login-brand">
+      <div class="brand-mark">
+        <div class="brand-symbol">M</div>
+        <div>
+          <strong>MSHD <em>2.0</em></strong>
+          <span>多源异构灾情数据一体化编码管理</span>
+        </div>
+      </div>
+      <div class="brand-copy">
+        <span class="eyebrow">EARTHQUAKE DISASTER DATA PLATFORM</span>
+        <h1>让每一条灾情数据<br>可编码、可追溯、可决策</h1>
+        <p>汇聚业务报送、泛在感知、舆情感知与承载体基础数据，面向地震应急场景提供一体化编码、全周期管理与可视化服务。</p>
+      </div>
+      <div class="brand-points">
+        <div><b>36</b><span>位一体化编码</span></div>
+        <div><b>4</b><span>类灾害数据来源</span></div>
+        <div><b>5</b><span>类灾情载体支持</span></div>
+      </div>
+      <div class="brand-foot">MSHD 2.0 · 现场演示版</div>
+    </div>
+
+    <div class="login-panel">
+      <div class="login-card">
+        <span class="eyebrow dark">SIGN IN</span>
+        <h2>登录系统</h2>
+        <p class="muted">请选择演示账号或输入用户名和密码。</p>
+        <form @submit.prevent="login" class="form-stack">
+          <label>
+            <span>用户名</span>
+            <input class="input" v-model.trim="loginForm.username" autocomplete="username" placeholder="请输入用户名">
+          </label>
+          <label>
+            <span>密码</span>
+            <input class="input" v-model="loginForm.password" type="password" autocomplete="current-password" placeholder="请输入密码">
+          </label>
+          <div v-if="loginError" class="form-error">{{ loginError }}</div>
+          <button class="btn btn-primary btn-block" :disabled="loginLoading" type="submit">
+            {{ loginLoading ? '登录中…' : '进入系统' }}
+          </button>
+        </form>
+        <div class="demo-accounts">
+          <div class="demo-title">演示账号 <span>点击快速填入</span></div>
+          <div class="account-grid">
+            <button v-for="account in demoAccounts" :key="account.username" type="button" class="account-chip" @click="fillAccount(account)">
+              <b>{{ account.label }}</b>
+              <span>{{ account.username }} / {{ account.password }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div v-else class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-symbol small">M</div>
+        <div class="brand-text">
+          <strong>MSHD <em>2.0</em></strong>
+          <span>灾情数据管理</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="nav-section">业务导航</div>
+        <button v-for="item in currentMenu" :key="item.id" type="button" class="nav-item" :class="{ active: page === item.id }" :aria-label="item.label" @click="go(item.id)">
+          <span class="nav-icon">{{ item.icon }}</span>
+          <span class="nav-label">{{ item.label }}</span>
+        </button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="sidebar-status"><span class="dot"></span> 演示环境运行中</div>
+        <span>MSHD 2.0 · Demo</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1>{{ pageTitle }}</h1>
+          <p>{{ pageSubtitle }}</p>
+        </div>
+        <div class="topbar-right">
+          <button class="icon-btn" type="button" title="刷新" @click="refreshCurrent">↻</button>
+          <div class="user-chip">
+            <div class="avatar">{{ user.displayName ? user.displayName.slice(0, 1) : 'U' }}</div>
+            <div class="user-meta">
+              <b>{{ user.displayName }}</b>
+              <span>{{ roleLabel(user.role) }} · {{ user.username }}</span>
+            </div>
+          </div>
+          <button class="btn btn-ghost btn-sm" type="button" @click="logout">退出</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <!-- 态势总览 -->
+        <section v-if="page === 'dashboard'" class="page">
+          <div class="hero-row">
+            <div>
+              <span class="eyebrow">SITUATION OVERVIEW</span>
+              <h2>灾情态势总览</h2>
+              <p>从多源接入到解码呈现，实时掌握当前系统内的灾情数据分布与变化。</p>
+            </div>
+            <div class="hero-actions">
+              <span class="live-badge"><i></i> 数据实时汇总</span>
+              <button class="btn btn-primary" type="button" @click="loadDashboard">刷新数据</button>
+            </div>
+          </div>
+
+          <div v-if="dashboard" class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-icon blue">▦</div>
+              <div><span>记录总数</span><b>{{ dashboard.totals.records }}</b><small>条灾情记录</small></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-icon orange">◉</div>
+              <div><span>地震事件</span><b>{{ dashboard.totals.events }}</b><small>个事件编码</small></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-icon green">⇄</div>
+              <div><span>数据来源</span><b>{{ dashboard.totals.sources }}</b><small>个来源子类</small></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-icon purple">◫</div>
+              <div><span>媒体文件</span><b>{{ dashboard.totals.media }}</b><small>{{ formatBytes(dashboard.totals.storageBytes) }}</small></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-icon red">⌖</div>
+              <div><span>覆盖省份</span><b>{{ dashboard.totals.provinces }}</b><small>{{ dashboard.totals.carriers }} 类载体</small></div>
+            </div>
+          </div>
+
+          <div v-if="dashboard" class="dashboard-grid dashboard-top">
+            <div class="card map-card">
+              <div class="card-head">
+                <div><h3>灾情分布</h3><p>按事件所属省份统计记录数量</p></div>
+                <span class="card-badge">省级分布</span>
+              </div>
+              <div ref="mapChart" class="chart map-chart"></div>
+              <div class="province-list">
+                <div v-for="p in dashboard.byProvince.slice(0, 5)" :key="p.code" class="province-row">
+                  <span>{{ p.name }}</span><i :style="{ width: provinceWidth(p.count) }"></i><b>{{ p.count }}</b>
+                </div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3>灾情大类</h3><p>灾情记录按大类分布</p></div></div>
+              <div ref="categoryChart" class="chart"></div>
+            </div>
+          </div>
+
+          <div v-if="dashboard" class="dashboard-grid dashboard-mid">
+            <div class="card">
+              <div class="card-head"><div><h3>事件时间趋势</h3><p>按事件发生月份统计</p></div></div>
+              <div ref="trendChart" class="chart"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3>数据来源构成</h3><p>业务报送 / 泛在感知 / 其他 / 承载体</p></div></div>
+              <div ref="sourceChart" class="chart"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3>载体类型构成</h3><p>文字、图像、音频、视频及其他</p></div></div>
+              <div ref="carrierChart" class="chart"></div>
+            </div>
+          </div>
+
+          <div v-if="dashboard" class="card">
+            <div class="card-head">
+              <div><h3>最近接入数据</h3><p>按事件时间倒序展示最新记录</p></div>
+              <button class="btn btn-ghost btn-sm" type="button" @click="go('data')">查看全部 →</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>一体化编码</th><th>事件时间</th><th>地点</th><th>来源</th><th>载体</th><th>灾情分类</th><th>描述</th></tr></thead>
+                <tbody>
+                  <tr v-for="item in dashboard.recent" :key="item.id" @click="openDetail(item.id)" class="clickable">
+                    <td class="mono">{{ shortId(item.id) }}</td>
+                    <td>{{ formatTime(item.eventTime) }}</td>
+                    <td>{{ item.provinceName }}<small>{{ item.geoText }}</small></td>
+                    <td>{{ item.sourceMajorName }}<small>{{ item.sourceSubName }}</small></td>
+                    <td><span class="carrier-dot" :class="'c' + item.carrierCode"></span>{{ item.carrierName }}</td>
+                    <td><span class="tag tag-blue">{{ item.disasterMajorName }}</span><small>{{ item.disasterSubName }}</small></td>
+                    <td class="desc-cell">{{ item.description || '—' }}</td>
+                  </tr>
+                  <tr v-if="!dashboard.recent.length"><td colspan="7"><div class="empty">暂无数据</div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 数据管理 -->
+        <section v-if="page === 'data'" class="page">
+          <div class="page-head">
+            <div><span class="eyebrow">DATA CATALOG</span><h2>灾情数据管理</h2><p>按事件、来源、载体和灾情分类检索已解码的全周期数据。</p></div>
+            <button class="btn btn-primary" type="button" v-if="canImport" @click="go('import')">＋ 接入数据</button>
+          </div>
+          <div class="card filter-card">
+            <div class="filters">
+              <div class="search-box"><span>⌕</span><input v-model.trim="filters.keyword" placeholder="搜索编码、地点、描述、指标…" @keyup.enter="searchRecords"></div>
+              <select class="select" v-model="filters.source"><option value="">全部来源</option><option v-for="s in enabledSources" :key="s.code" :value="s.code">{{ s.code }} · {{ s.majorName }} / {{ s.subName }}</option></select>
+              <select class="select" v-model="filters.carrier"><option value="">全部载体</option><option v-for="c in dicts.carriers" :key="c.code" :value="c.code">{{ c.name }}</option></select>
+              <select class="select" v-model="filters.category"><option value="">全部灾情分类</option><option v-for="c in dicts.categories" :key="c.code" :value="c.code">{{ c.majorName }} / {{ c.subName }}</option></select>
+              <select class="select" v-model="filters.province"><option value="">全部省份</option><option v-for="p in dicts.provinces" :key="p.code" :value="p.code">{{ p.name }}</option></select>
+              <input class="input date" type="date" v-model="filters.from" title="开始日期">
+              <input class="input date" type="date" v-model="filters.to" title="结束日期">
+              <button class="btn btn-primary" type="button" @click="searchRecords">查询</button>
+              <button class="btn btn-ghost" type="button" @click="resetFilters">重置</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div><h3>数据列表</h3><p>共 <b class="accent">{{ records.total }}</b> 条记录</p></div>
+              <span class="card-badge">全周期数据</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>一体化编码</th><th>事件时间</th><th>地点</th><th>来源</th><th>载体</th><th>灾情分类</th><th>指标</th><th>描述</th><th>版本</th><th></th></tr></thead>
+                <tbody>
+                  <tr v-for="item in records.items" :key="item.id" @click="openDetail(item.id)" class="clickable">
+                    <td class="mono">{{ shortId(item.id) }}</td>
+                    <td>{{ formatTime(item.eventTime) }}</td>
+                    <td>{{ item.provinceName }}<small>{{ item.geoText }}</small></td>
+                    <td>{{ item.sourceMajorName }}<small>{{ item.sourceSubName }}</small></td>
+                    <td><span class="carrier-dot" :class="'c' + item.carrierCode"></span>{{ item.carrierName }}</td>
+                    <td><span class="tag tag-blue">{{ item.disasterMajorName }}</span><small>{{ item.disasterSubName }}</small></td>
+                    <td>{{ item.indicatorName }}<small v-if="item.indicatorUnit">{{ item.indicatorUnit }}</small></td>
+                    <td class="desc-cell">{{ item.description || '—' }}</td>
+                    <td><span class="version">v{{ item.version }}</span></td>
+                    <td class="row-action">查看 →</td>
+                  </tr>
+                  <tr v-if="!records.items.length"><td colspan="10"><div class="empty">没有找到匹配的数据，试试调整筛选条件。</div></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pagination">
+              <span>第 {{ records.page }} / {{ pageCount }} 页</span>
+              <div>
+                <button class="btn btn-ghost btn-sm" :disabled="records.page <= 1" @click="loadRecords(records.page - 1)">← 上一页</button>
+                <button class="btn btn-ghost btn-sm" :disabled="records.page >= pageCount" @click="loadRecords(records.page + 1)">下一页 →</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 数据接入 -->
+        <section v-if="page === 'import'" class="page">
+          <div class="page-head">
+            <div><span class="eyebrow">DATA INGESTION</span><h2>多源数据接入</h2><p>支持 Excel/CSV 文本数据与图片、音频、视频等媒体文件批量接入。</p></div>
+            <button class="btn btn-ghost" type="button" @click="downloadTemplate">↓ 下载 CSV 模板</button>
+          </div>
+          <div class="card">
+            <div class="tabs">
+              <button type="button" class="tab" :class="{ active: imp.tab === 'text' }" @click="imp.tab = 'text'; imp.report = null">文本 / 表格接入</button>
+              <button type="button" class="tab" :class="{ active: imp.tab === 'media' }" @click="imp.tab = 'media'; imp.report = null">媒体文件接入</button>
+            </div>
+            <div v-if="imp.tab === 'text'" class="import-grid">
+              <div>
+                <div class="upload-box" @click="$refs.textInput.click()">
+                  <div class="upload-icon">⇪</div>
+                  <b>{{ imp.textFile ? imp.textFile.name : '点击选择 Excel 或 CSV 文件' }}</b>
+                  <span>支持 .xlsx / .xls / .csv，表头需包含 id 与 description</span>
+                  <input ref="textInput" type="file" accept=".xlsx,.xls,.csv" @change="onTextFile" hidden>
+                </div>
+                <div class="note-box">
+                  <b>文本接入规则</b>
+                  <p>每行一条记录，<code>id</code> 为 36 位一体化编码，<code>description</code> 为灾情描述。文本记录的载体码必须为 0；媒体记录请使用媒体文件接入。</p>
+                  <p>重复 ID 会覆盖旧值并保留历史版本，版本号自动递增。</p>
+                </div>
+              </div>
+              <div>
+                <div class="import-actions">
+                  <button class="btn btn-primary" type="button" :disabled="!imp.textFile || imp.loading" @click="importText">{{ imp.loading ? '导入中…' : '开始导入' }}</button>
+                  <button class="btn btn-ghost" type="button" @click="imp.textFile = null; $refs.textInput.value = ''">清空选择</button>
+                </div>
+                <div class="report" v-if="imp.report">
+                  <div class="report-grid">
+                    <div><span>总行数</span><b>{{ imp.report.total }}</b></div>
+                    <div><span>新增</span><b class="ok">{{ imp.report.created }}</b></div>
+                    <div><span>更新</span><b class="warn">{{ imp.report.updated }}</b></div>
+                    <div><span>失败</span><b class="bad">{{ imp.report.failed }}</b></div>
+                  </div>
+                  <div class="error-list" v-if="imp.report.errors && imp.report.errors.length">
+                    <div class="error-title">失败明细</div>
+                    <div class="error-row" v-for="e in imp.report.errors.slice(0, 30)" :key="e.row + '-' + e.id">
+                      <span>第 {{ e.row }} 行</span><code>{{ e.id || '—' }}</code><span>{{ e.message }}</span>
+                    </div>
+                    <p v-if="imp.report.errors.length > 30" class="muted">仅显示前 30 条错误，共 {{ imp.report.errors.length }} 条。</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="imp.tab === 'media'" class="import-grid">
+              <div>
+                <div class="upload-box" @click="$refs.mediaInput.click()">
+                  <div class="upload-icon">◫</div>
+                  <b>{{ imp.mediaFiles.length ? imp.mediaFiles.length + ' 个文件已选择' : '点击选择媒体文件（可多选）' }}</b>
+                  <span>文件名必须为 36 位编码 + 扩展名，例如 6326…001.png</span>
+                  <input ref="mediaInput" type="file" multiple accept="image/*,audio/*,video/*,.txt,.pdf,.zip" @change="onMediaFiles" hidden>
+                </div>
+                <div class="note-box">
+                  <b>媒体接入规则</b>
+                  <p>编码的第 30 位为载体码：1 图像、2 音频、3 视频、4 其他。文件扩展名必须与载体码匹配；图片会直接预览，音频/视频支持播放。</p>
+                  <p>上传后自动按 ID 关联，同一 ID 再次上传会更新媒体并保留历史。</p>
+                </div>
+              </div>
+              <div>
+                <div class="field">
+                  <label>描述（可选，留空则使用文件名）</label>
+                  <input class="input" v-model.trim="imp.description" placeholder="例如：现场照片：砖木房屋受损">
+                </div>
+                <div class="import-actions">
+                  <button class="btn btn-primary" type="button" :disabled="!imp.mediaFiles.length || imp.loading" @click="importMedia">{{ imp.loading ? '上传中…' : '开始上传' }}</button>
+                  <button class="btn btn-ghost" type="button" @click="imp.mediaFiles = []; $refs.mediaInput.value = ''">清空选择</button>
+                </div>
+                <div class="report" v-if="imp.report">
+                  <div class="report-grid">
+                    <div><span>文件数</span><b>{{ imp.report.total }}</b></div>
+                    <div><span>新增</span><b class="ok">{{ imp.report.created }}</b></div>
+                    <div><span>更新</span><b class="warn">{{ imp.report.updated }}</b></div>
+                    <div><span>失败</span><b class="bad">{{ imp.report.failed }}</b></div>
+                  </div>
+                  <div class="error-list" v-if="imp.report.errors && imp.report.errors.length">
+                    <div class="error-title">失败明细</div>
+                    <div class="error-row" v-for="e in imp.report.errors.slice(0, 30)" :key="e.row + '-' + e.id">
+                      <span>第 {{ e.row }} 个</span><code>{{ e.id || '—' }}</code><span>{{ e.message }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card demo-card" v-if="isAdmin">
+            <div>
+              <div class="card-head"><div><h3>演示数据</h3><p>系统内置 5 个事件、4 类来源、5 类载体的演示数据，随时可重置用于现场验收。</p></div></div>
+              <p class="muted">重置会清空当前记录、历史与媒体文件，再重新载入演示数据；用户和来源字典不受影响。</p>
+            </div>
+            <button class="btn btn-danger" type="button" :disabled="imp.resetLoading" @click="resetDemo">{{ imp.resetLoading ? '重置中…' : '重置并载入演示数据' }}</button>
+          </div>
+        </section>
+
+        <!-- 编码解码 -->
+        <section v-if="page === 'codec'" class="page">
+          <div class="page-head">
+            <div><span class="eyebrow">CODEC WORKBENCH</span><h2>一体化编码 / 解码</h2><p>36 位编码由震情码（26）、来源码（3）、载体码（1）、灾情码（6）组成。</p></div>
+          </div>
+          <div class="card">
+            <div class="tabs">
+              <button type="button" class="tab" :class="{ active: codec.tab === 'decode' }" @click="codec.tab = 'decode'">解码工具</button>
+              <button type="button" class="tab" :class="{ active: codec.tab === 'encode' }" @click="codec.tab = 'encode'">编码生成</button>
+            </div>
+
+            <div v-if="codec.tab === 'decode'" class="codec-layout">
+              <div>
+                <label class="field-label">输入 36 位一体化编码</label>
+                <div class="inline-input">
+                  <input class="input mono" v-model.trim="codec.decodeId" maxlength="36" placeholder="632626200206202105220204001010302001">
+                  <button class="btn btn-ghost" type="button" @click="fillExample">填入示例</button>
+                  <button class="btn btn-primary" type="button" @click="decodeCode">解码</button>
+                </div>
+                <div class="note-box">
+                  <b>编码结构</b>
+                  <p>震情码 26 位 = 地理信息码 12 位 + 时间码 14 位；来源码 3 位；载体码 1 位；灾情码 6 位（大类 1 + 子类 2 + 指标 3）。</p>
+                </div>
+              </div>
+              <div v-if="codec.decoded" class="result-panel">
+                <div class="code-result">
+                  <span class="eyebrow dark">DECODED RESULT</span>
+                  <code class="full-code">{{ codec.decoded.id }}</code>
+                </div>
+                <div class="segment-grid">
+                  <div class="segment"><span>震情码 · 26 位</span><b>{{ codec.decoded.eventCode }}</b><small>地理 {{ codec.decoded.geoCode }} · 时间 {{ codec.decoded.eventCode.slice(12) }}</small></div>
+                  <div class="segment"><span>来源码 · 3 位</span><b>{{ codec.decoded.sourceCode }}</b><small>{{ codec.decoded.sourceMajorName }} / {{ codec.decoded.sourceSubName }}</small></div>
+                  <div class="segment"><span>载体码 · 1 位</span><b>{{ codec.decoded.carrierCode }}</b><small>{{ codec.decoded.carrierName }}</small></div>
+                  <div class="segment"><span>灾情码 · 6 位</span><b>{{ codec.decoded.disasterCode }}</b><small>{{ codec.decoded.disasterMajorName }} / {{ codec.decoded.disasterSubName }} / {{ codec.decoded.indicatorName }}</small></div>
+                </div>
+                <div class="detail-grid compact">
+                  <div><span>发生时间</span><b>{{ formatTime(codec.decoded.eventTime) }}</b></div>
+                  <div><span>地理信息</span><b>{{ codec.decoded.geoText }}</b></div>
+                  <div><span>省份</span><b>{{ codec.decoded.provinceName }}</b></div>
+                  <div><span>灾情指标</span><b>{{ codec.decoded.indicatorName }}<em v-if="codec.decoded.indicatorUnit">（{{ codec.decoded.indicatorUnit }}）</em></b></div>
+                </div>
+                <div class="warnings" v-if="codec.decoded.warnings && codec.decoded.warnings.length"><b>提示</b><span v-for="w in codec.decoded.warnings" :key="w">{{ w }}</span></div>
+              </div>
+              <div v-else class="result-placeholder"><div>⌗</div><b>解码结果将在这里显示</b><span>输入编码后点击“解码”，系统会还原出各段信息。</span></div>
+            </div>
+
+            <div v-if="codec.tab === 'encode'" class="codec-layout">
+              <form @submit.prevent="encodeCode">
+                <div class="form-grid">
+                  <label class="field"><span>12 位地理信息码</span><input class="input mono" v-model.trim="codec.form.geoCode" maxlength="12" required></label>
+                  <label class="field"><span>地震发生时间</span><input class="input" type="datetime-local" v-model="codec.form.eventTime" required></label>
+                  <label class="field"><span>数据来源</span><select class="select" v-model="codec.form.sourceCode"><option v-for="s in enabledSources" :key="s.code" :value="s.code">{{ s.code }} · {{ s.majorName }} / {{ s.subName }}</option></select></label>
+                  <label class="field"><span>数据载体</span><select class="select" v-model="codec.form.carrierCode"><option v-for="c in dicts.carriers" :key="c.code" :value="c.code">{{ c.code }} · {{ c.name }}</option></select></label>
+                  <label class="field"><span>灾情大类 / 子类</span><select class="select" v-model="codec.form.categoryCode" @change="onCategoryChange"><option v-for="c in dicts.categories" :key="c.code" :value="c.code">{{ c.code }} · {{ c.majorName }} / {{ c.subName }}</option></select></label>
+                  <label class="field"><span>灾情指标</span><select class="select" v-model="codec.form.indicatorCode"><option v-for="i in filteredIndicators" :key="i.indicatorCode" :value="i.indicatorCode">{{ i.indicatorCode }} · {{ i.name }}<span v-if="i.unit">（{{ i.unit }}）</span></option></select></label>
+                </div>
+                <div class="sample-row">
+                  <span>快速填入地理码：</span>
+                  <button type="button" class="mini-chip" @click="codec.form.geoCode = '632626200206'">青海玛多</button>
+                  <button type="button" class="mini-chip" @click="codec.form.geoCode = '130126200206'">河北灵寿</button>
+                  <button type="button" class="mini-chip" @click="codec.form.geoCode = '510104200206'">四川锦江</button>
+                </div>
+                <div class="field" v-if="codec.encoded && codec.form.carrierCode === '0'">
+                  <label>描述（保存文字记录时使用）</label>
+                  <input class="input" v-model.trim="codec.form.description" placeholder="例如：砖木房屋一般损坏面积">
+                </div>
+                <div class="import-actions">
+                  <button class="btn btn-primary" type="submit">生成编码</button>
+                  <button class="btn btn-ghost" type="button" v-if="codec.encoded && codec.form.carrierCode === '0'" @click="saveEncoded">保存为文字记录</button>
+                  <span class="hint" v-if="codec.encoded && codec.form.carrierCode !== '0'">媒体记录请复制编码，到“数据接入”上传对应文件。</span>
+                </div>
+              </form>
+              <div v-if="codec.encoded" class="result-panel">
+                <div class="code-result">
+                  <span class="eyebrow dark">ENCODED RESULT</span>
+                  <code class="full-code">{{ codec.encoded.id }}</code>
+                  <button class="btn btn-ghost btn-sm copy-btn" type="button" @click="copy(codec.encoded.id)">复制</button>
+                </div>
+                <div class="segment-grid">
+                  <div class="segment"><span>震情码 · 26 位</span><b>{{ codec.encoded.eventCode }}</b><small>{{ codec.encoded.geoText }}</small></div>
+                  <div class="segment"><span>来源码 · 3 位</span><b>{{ codec.encoded.sourceCode }}</b><small>{{ codec.encoded.sourceMajorName }} / {{ codec.encoded.sourceSubName }}</small></div>
+                  <div class="segment"><span>载体码 · 1 位</span><b>{{ codec.encoded.carrierCode }}</b><small>{{ codec.encoded.carrierName }}</small></div>
+                  <div class="segment"><span>灾情码 · 6 位</span><b>{{ codec.encoded.disasterCode }}</b><small>{{ codec.encoded.disasterMajorName }} / {{ codec.encoded.disasterSubName }} / {{ codec.encoded.indicatorName }}</small></div>
+                </div>
+              </div>
+              <div v-else class="result-placeholder"><div>⌗</div><b>生成结果将在这里显示</b><span>选择各段代码后点击“生成编码”。</span></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 生命周期 -->
+        <section v-if="page === 'retention'" class="page">
+          <div class="page-head">
+            <div><span class="eyebrow">DATA LIFECYCLE</span><h2>时效性存储与旧数据淘汰</h2><p>按入库时间或事件时间配置保留期，并结合最大记录数自动淘汰旧数据。</p></div>
+            <button class="btn btn-primary" type="button" @click="runCleanup" :disabled="retention.loading">{{ retention.loading ? '执行中…' : '立即执行清理' }}</button>
+          </div>
+          <div class="grid-two">
+            <div class="card">
+              <div class="card-head"><div><h3>淘汰策略</h3><p>修改后立即生效，每日 03:00 自动执行一次</p></div></div>
+              <div v-if="retention.config" class="form-stack">
+                <label class="switch-row"><div><b>启用自动清理</b><small>关闭后保留全部数据</small></div><input type="checkbox" v-model="retention.config.enabled"></label>
+                <div class="form-grid">
+                  <label class="field"><span>保留天数</span><input class="input" type="number" min="0" max="3650" v-model.number="retention.config.retentionDays"><small>至少保留最近 N 天</small></label>
+                  <label class="field"><span>最大记录数</span><input class="input" type="number" min="1" max="100000" v-model.number="retention.config.maxRecords"><small>超出后淘汰最旧的记录</small></label>
+                  <label class="field"><span>时间基准</span><select class="select" v-model="retention.config.timeBasis"><option value="INGEST_TIME">按入库时间</option><option value="EVENT_TIME">按事件时间</option></select></label>
+                </div>
+                <div class="import-actions"><button class="btn btn-primary" type="button" @click="saveRetention">保存策略</button></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3>存储概况</h3><p>当前数据与媒体占用</p></div></div>
+              <div class="storage-grid" v-if="retention.stats">
+                <div><span>记录总数</span><b>{{ retention.stats.records }}</b></div>
+                <div><span>媒体文件</span><b>{{ retention.stats.media }}</b></div>
+                <div><span>媒体占用</span><b>{{ formatBytes(retention.stats.storageBytes) }}</b></div>
+                <div><span>覆盖事件</span><b>{{ retention.stats.events }}</b></div>
+              </div>
+              <div class="cleanup-result" v-if="retention.cleanupResult">
+                <b>{{ retention.cleanupResult.deleted }} 条已淘汰</b><span>{{ retention.cleanupResult.message }}</span>
+              </div>
+              <div class="note-box">
+                <b>演示提示</b>
+                <p>需求中的样例事件发生在 2021 年；如果按“事件时间”设置较短保留期，演示数据会被立即淘汰。演示环境默认按“入库时间”保留 90 天，并内置 3 条超过 90 天的记录用于触发清理。</p>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><div><h3>清理记录</h3><p>最近 50 次清理操作</p></div></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>执行时间</th><th>淘汰条数</th><th>原因</th><th>操作人</th></tr></thead>
+                <tbody>
+                  <tr v-for="log in retention.logs" :key="log.id"><td>{{ formatTime(log.runAt) }}</td><td><span class="tag tag-orange">{{ log.deletedCount }}</span></td><td>{{ log.reason }}</td><td>{{ log.operator }}</td></tr>
+                  <tr v-if="!retention.logs.length"><td colspan="4"><div class="empty">暂无清理记录</div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 来源字典 -->
+        <section v-if="page === 'sources'" class="page">
+          <div class="page-head">
+            <div><span class="eyebrow">SOURCE DICTIONARY</span><h2>数据来源字典</h2><p>来源码为 3 位（1 位大类 + 2 位子类），可在现有大类下扩展新的子类来源。</p></div>
+          </div>
+          <div class="grid-two sources-grid">
+            <div class="card">
+              <div class="card-head"><div><h3>新增来源</h3><p>扩展后立即参与编码与解码</p></div></div>
+              <form @submit.prevent="addSource" class="form-stack">
+                <div class="form-grid">
+                  <label class="field"><span>大类代码</span><input class="input mono" v-model.trim="sourceForm.majorCode" maxlength="1" placeholder="如 4"></label>
+                  <label class="field"><span>大类名称</span><input class="input" v-model.trim="sourceForm.majorName" placeholder="如 承载体基础数据"></label>
+                  <label class="field"><span>子类代码</span><input class="input mono" v-model.trim="sourceForm.subCode" maxlength="2" placeholder="如 01"></label>
+                  <label class="field"><span>子类名称</span><input class="input" v-model.trim="sourceForm.subName" placeholder="如 房屋建筑"></label>
+                </div>
+                <div class="import-actions"><button class="btn btn-primary" type="submit">新增来源</button></div>
+              </form>
+              <div class="note-box"><b>说明</b><p>同一大类下新增子类时，大类名称必须与已有名称一致；修改大类名称会同步更新该大类下所有子类。</p></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3>来源码表</h3><p>共 {{ dicts.sources.length }} 条来源记录</p></div></div>
+              <div class="table-wrap dict-table">
+                <table class="data-table">
+                  <thead><tr><th>代码</th><th>大类</th><th>子类</th><th>状态</th><th></th></tr></thead>
+                  <tbody>
+                    <tr v-for="s in dicts.sources" :key="s.code">
+                      <td class="mono">{{ s.code }}</td><td>{{ s.majorName }}</td><td>{{ s.subName }}</td>
+                      <td><span class="tag" :class="s.enabled ? 'tag-green' : 'tag-gray'">{{ s.enabled ? '启用' : '停用' }}</span></td>
+                      <td><button class="btn btn-ghost btn-sm" type="button" @click="toggleSource(s)">{{ s.enabled ? '停用' : '启用' }}</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 用户管理 -->
+        <section v-if="page === 'users'" class="page">
+          <div class="page-head">
+            <div><span class="eyebrow">ACCESS CONTROL</span><h2>用户与角色</h2><p>维护登录账号、角色和 API Key；系统至少保留一个启用的管理员。</p></div>
+          </div>
+          <div class="grid-two users-grid">
+            <div class="card">
+              <div class="card-head"><div><h3>新增用户</h3><p>创建后立即生效</p></div></div>
+              <form @submit.prevent="addUser" class="form-stack">
+                <div class="form-grid">
+                  <label class="field"><span>用户名</span><input class="input" v-model.trim="userForm.username" placeholder="字母/数字/下划线"></label>
+                  <label class="field"><span>显示名称</span><input class="input" v-model.trim="userForm.displayName" placeholder="如：灾情值班员"></label>
+                  <label class="field"><span>初始密码</span><input class="input" type="password" v-model="userForm.password" placeholder="至少 6 位"></label>
+                  <label class="field"><span>角色</span><select class="select" v-model="userForm.role"><option value="DATA_ADMIN">数据管理员</option><option value="ANALYST">可视化分析员</option><option value="PROVIDER">数据提供方</option><option value="REQUESTER">数据请求方</option><option value="ADMIN">系统管理员</option></select></label>
+                </div>
+                <div class="import-actions"><button class="btn btn-primary" type="submit">创建用户</button></div>
+              </form>
+              <div class="note-box"><b>角色说明</b><p>系统管理员可管理用户；数据管理员可维护来源和淘汰策略；数据提供方可接入数据；可视化分析员和数据请求方可查询数据与接口。</p></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3>账号列表</h3><p>共 {{ users.length }} 个账号</p></div></div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>用户名</th><th>显示名</th><th>角色</th><th>状态</th><th>API Key</th><th>操作</th></tr></thead>
+                  <tbody>
+                    <tr v-for="u in users" :key="u.id">
+                      <td class="mono">{{ u.username }}<small v-if="isCurrentUser(u)">当前账号</small></td>
+                      <td>{{ u.displayName }}</td>
+                      <td><span class="tag tag-blue">{{ roleLabel(u.role) }}</span></td>
+                      <td><span class="tag" :class="u.enabled ? 'tag-green' : 'tag-gray'">{{ u.enabled ? '启用' : '停用' }}</span></td>
+                      <td class="mono user-key" :title="u.apiKey">{{ keyHint(u.apiKey) }}</td>
+                      <td class="user-actions">
+                        <button class="btn btn-ghost btn-sm" type="button" v-if="!isCurrentUser(u)" @click="toggleUser(u)">{{ u.enabled ? '停用' : '启用' }}</button>
+                        <button class="btn btn-ghost btn-sm" type="button" @click="resetUserPassword(u)">重置密码</button>
+                        <button class="btn btn-ghost btn-sm" type="button" @click="regenerateUserKey(u)">重置 API Key</button>
+                      </td>
+                    </tr>
+                    <tr v-if="!users.length"><td colspan="6"><div class="empty">暂无用户</div></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 数据接口 -->
+        <section v-if="page === 'api'" class="page">
+          <div class="page-head">
+            <div><span class="eyebrow">OPEN API</span><h2>数据请求与响应接口</h2><p>外部请求方使用 API Key 获取目标灾情数据；数据提供方可通过 POST 接口批量上报文字记录。</p></div>
+          </div>
+          <div class="card api-key-card">
+            <div>
+              <span class="eyebrow dark">YOUR API KEY</span>
+              <h3>当前账号 API Key</h3>
+              <p class="muted">请求时放在 <code>X-API-Key</code> 请求头中；管理员可在用户管理中为账号重新生成。</p>
+            </div>
+            <div class="api-key-row">
+              <code class="api-key">{{ user.apiKey || '未分配' }}</code>
+              <button class="btn btn-primary btn-sm" type="button" @click="copy(user.apiKey)">复制</button>
+              <button class="btn btn-ghost btn-sm" type="button" @click="testApi">测试接口</button>
+            </div>
+            <pre v-if="apiTest" class="code-block api-test">{{ apiTest }}</pre>
+          </div>
+          <div class="grid-two api-grid">
+            <div class="card">
+              <div class="card-head"><div><h3>查询灾情数据</h3><p>GET /api/v1/records</p></div><span class="method get">GET</span></div>
+              <pre class="code-block">curl -H "X-API-Key: {{ user.apiKey }}" \
+  "{{ origin }}/api/v1/records?page=1&size=20&carrier=1&category=302"</pre>
+              <div class="param-list">
+                <div><code>keyword</code><span>按编码、描述、地点、指标模糊搜索</span></div>
+                <div><code>source</code><span>3 位来源码，如 101</span></div>
+                <div><code>carrier</code><span>1 位载体码：0 文字 / 1 图像 / 2 音频 / 3 视频 / 4 其他</span></div>
+                <div><code>category</code><span>3 位灾情分类码，如 302</span></div>
+                <div><code>province</code><span>2 位省份代码，如 63</span></div>
+                <div><code>from / to</code><span>事件日期范围，yyyy-MM-dd</span></div>
+                <div><code>page / size</code><span>分页参数，size 最大 200</span></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3>上报灾情文字数据</h3><p>POST /api/v1/records</p></div><span class="method post">POST</span></div>
+              <pre class="code-block">curl -X POST "{{ origin }}/api/v1/records" \
+  -H "X-API-Key: {{ user.apiKey }}" \
+  -H "Content-Type: application/json" \
+  -d '{"id":"632626200206202105220204001010302001","description":"3200"}'</pre>
+              <div class="param-list">
+                <div><code>id</code><span>36 位一体化编码，载体码必须为 0</span></div>
+                <div><code>description</code><span>灾情指标数据</span></div>
+                <div><code>records</code><span>也可传数组或 {"records":[...]} 批量上报</span></div>
+              </div>
+              <div class="note-box"><b>其他接口</b><p><code>GET /api/v1/records/{id}</code> 获取单条详情；<code>GET /api/v1/stats</code> 获取统计汇总。</p></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <div v-if="toast.show" class="toast" :class="toast.type">{{ toast.message }}</div>
+  </div>
+
+  <!-- 数据详情抽屉 -->
+  <div v-if="detail" class="overlay" @click.self="closeDetail">
+    <aside class="drawer">
+      <div class="drawer-head">
+        <div><span class="eyebrow">RECORD DETAIL</span><h2>灾情数据详情</h2></div>
+        <button class="icon-btn" type="button" @click="closeDetail">✕</button>
+      </div>
+      <div class="drawer-body">
+        <div class="detail-code">
+          <code>{{ detail.id }}</code>
+          <button class="btn btn-ghost btn-sm" type="button" @click="copy(detail.id)">复制</button>
+        </div>
+        <div class="detail-tags">
+          <span class="tag tag-blue">{{ detail.disasterMajorName }} / {{ detail.disasterSubName }}</span>
+          <span class="tag tag-green">{{ detail.carrierName }}</span>
+          <span class="version">v{{ detail.version }}</span>
+        </div>
+        <div class="detail-grid">
+          <div><span>事件时间</span><b>{{ formatTime(detail.eventTime) }}</b></div>
+          <div><span>省份</span><b>{{ detail.provinceName }}</b></div>
+          <div><span>地理信息</span><b>{{ detail.geoText }}</b></div>
+          <div><span>数据来源</span><b>{{ detail.sourceMajorName }} / {{ detail.sourceSubName }}</b></div>
+          <div><span>灾情指标</span><b>{{ detail.indicatorName }}<em v-if="detail.indicatorUnit">（{{ detail.indicatorUnit }}）</em></b></div>
+          <div><span>入库时间</span><b>{{ formatTime(detail.createdAt) }}</b></div>
+        </div>
+        <div class="detail-desc">
+          <span>灾情描述</span>
+          <p>{{ detail.description || '（无描述）' }}</p>
+        </div>
+        <div class="media-box" v-if="detail.mediaUrl">
+          <div class="media-head"><b>媒体预览</b><span>{{ detail.mediaName }} · {{ formatBytes(detail.mediaSize) }}</span></div>
+          <img v-if="detail.carrierCode === '1'" :src="detail.mediaUrl" :alt="detail.mediaName">
+          <audio v-else-if="detail.carrierCode === '2'" :src="detail.mediaUrl" controls></audio>
+          <video v-else-if="detail.carrierCode === '3'" :src="detail.mediaUrl" controls playsinline></video>
+          <a v-else class="btn btn-ghost" :href="detail.mediaUrl" target="_blank" rel="noreferrer">下载 / 打开文件</a>
+        </div>
+        <div class="history-box">
+          <div class="media-head"><b>全周期历史</b><span>{{ history.length }} 条操作</span></div>
+          <div v-if="!history.length" class="empty small">暂无历史记录</div>
+          <div v-for="h in history" :key="h.id" class="history-row">
+            <span class="history-action" :class="'a-' + h.action.toLowerCase()">{{ actionLabel(h.action) }}</span>
+            <div><b>{{ h.operator }}</b><small>{{ formatTime(h.createdAt) }}</small></div>
+            <details><summary>快照</summary><pre>{{ prettyJson(h.snapshot) }}</pre></details>
+          </div>
+        </div>
+      </div>
+      <div class="drawer-foot" v-if="canDelete">
+        <button class="btn btn-danger" type="button" @click="deleteRecord">删除这条记录</button>
+      </div>
+    </aside>
+  </div>
+</div>
+<script src="/vendor/vue.global.prod.js"></script>
+<script src="/vendor/echarts.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

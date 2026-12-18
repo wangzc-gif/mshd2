@@ -1,0 +1,62 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,application/javascript,application/json,image/svg+xml
+
+spring:
+  application:
+    name: mshd2
+  datasource:
+    url: jdbc:h2:file:${APP_DATA_DIR:./data}/mshd2;MODE=MySQL;DB_CLOSE_DELAY=-1;AUTO_SERVER=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 10000
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+      schema-locations: classpath:schema.sql
+  servlet:
+    multipart:
+      max-file-size: 200MB
+      max-request-size: 500MB
+  h2:
+    console:
+      enabled: ${H2_CONSOLE_ENABLED:false}
+      path: /h2-console
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: Asia/Shanghai
+  mvc:
+    problemdetails:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+app:
+  data-dir: ${APP_DATA_DIR:./data}
+  media-dir: ${APP_DATA_DIR:./data}/media
+  demo-video: classpath:demo/demo.mp4
+  session-timeout-minutes: 480
+  retention:
+    cron: ${RETENTION_CRON:0 0 3 * * *}
+
+logging:
+  level:
+    root: INFO
+    com.mshd2: INFO
+    org.springframework.jdbc.core: WARN
